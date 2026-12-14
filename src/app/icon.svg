@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="anuvexGrad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#7C3AED" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#060913" />
+  <rect x="2" y="2" width="60" height="60" rx="14" stroke="url(#anuvexGrad)" stroke-opacity="0.45" stroke-width="2" />
+  <path d="M32 13L50 49H41.5L32 29.5L22.5 49H14L32 13Z" fill="url(#anuvexGrad)" />
+  <path d="M24 41.5H40L37 47H27L24 41.5Z" fill="#E2E8F0" />
+</svg>

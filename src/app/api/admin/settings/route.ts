@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { requireAdminApi } from '@/lib/auth';
-import { WebsiteSettings } from '@/models/WebsiteSettings';
-import { ensureDefaultContentSeeded, getPublicSettings } from '@/lib/data';
+import { getPublicSettings } from '@/lib/data';
 import { logAdminActivity } from '@/lib/activity';
 import { getClientIp } from '@/lib/rate-limit';
 import { sanitizeWhatsAppNumber } from '@/lib/utils';
+import { updateSettingsDoc } from '@/lib/repo';
 
 export async function GET() {
   const auth = await requireAdminApi();
@@ -25,13 +25,12 @@ export async function PATCH(request: NextRequest) {
   if (!auth.authorized) return auth.response;
 
   try {
-    await ensureDefaultContentSeeded();
+    const currentSettings = await getPublicSettings();
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: 'Invalid payload.' }, { status: 400 });
     }
 
-    // Explicitly pick allowed fields to prevent prototype/key tampering
     const update: Record<string, unknown> = {};
     const scalarFields = [
       'companyName',
@@ -111,11 +110,7 @@ export async function PATCH(request: NextRequest) {
       update.seo = body.seo;
     }
 
-    const updated = await WebsiteSettings.findOneAndUpdate(
-      { key: 'primary' },
-      { $set: update },
-      { new: true, upsert: true, runValidators: true }
-    ).lean();
+    const updated = await updateSettingsDoc(currentSettings, update);
 
     await logAdminActivity({
       action: 'SETTINGS_UPDATED',

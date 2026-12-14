@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { connectDB, DatabaseNotConfiguredError } from '@/lib/db';
-import { AdminUser } from '@/models/AdminUser';
+import { DatabaseNotConfiguredError } from '@/lib/db';
 import { adminResetPasswordSchema } from '@/lib/validations';
 import { hashPassword, hashResetToken } from '@/lib/auth';
 import { getAdminRecoveryKey } from '@/lib/env';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { logAdminActivity } from '@/lib/activity';
+import { findAdminByEmailRepo, updateAdminUserRepo } from '@/lib/repo';
 
 function timingSafeEqualString(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
@@ -38,15 +38,13 @@ export async function POST(request: NextRequest) {
     const email = parsed.data.email.toLowerCase();
     const submittedToken = parsed.data.token;
 
-    await connectDB();
-    const admin = await AdminUser.findOne({ email });
+    const admin = await findAdminByEmailRepo(email);
     if (!admin) {
       return NextResponse.json({ error: 'Invalid email or recovery token.' }, { status: 400 });
     }
 
     let tokenValid = false;
 
-    // 1) Check time-limited SMTP email reset token
     if (
       admin.passwordResetTokenHash &&
       admin.passwordResetExpires &&
@@ -58,7 +56,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 2) Alternatively verify server-side ADMIN_RECOVERY_KEY
     if (!tokenValid) {
       const envRecoveryKey = getAdminRecoveryKey();
       if (envRecoveryKey && timingSafeEqualString(submittedToken, envRecoveryKey)) {
@@ -73,12 +70,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    admin.passwordHash = await hashPassword(parsed.data.newPassword);
-    admin.failedLoginAttempts = 0;
-    admin.lockUntil = null;
-    admin.passwordResetTokenHash = null;
-    admin.passwordResetExpires = null;
-    await admin.save();
+    const nextHash = await hashPassword(parsed.data.newPassword);
+    await updateAdminUserRepo(admin._id, {
+      passwordHash: nextHash,
+      failedLoginAttempts: 0,
+      lockUntil: null,
+      passwordResetTokenHash: null,
+      passwordResetExpires: null,
+    });
 
     await logAdminActivity({
       action: 'ADMIN_PASSWORD_RESET',

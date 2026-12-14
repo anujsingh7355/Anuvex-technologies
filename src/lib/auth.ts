@@ -2,12 +2,10 @@ import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { connectDB } from './db';
 import {
   getConfiguredAdminEmail,
   getInitialAdminPassword,
 } from './env';
-import { AdminUser, IAdminUser } from '@/models/AdminUser';
 import {
   ADMIN_COOKIE_NAME,
   AdminSessionPayload,
@@ -15,6 +13,13 @@ import {
   signAdminToken,
   verifyAdminToken,
 } from './session-token';
+import {
+  AdminUserRecord,
+  countAdminUsersRepo,
+  createAdminUserRepo,
+  findAdminByEmailRepo,
+  findAdminByIdRepo,
+} from './repo';
 
 export { ADMIN_COOKIE_NAME, signAdminToken, verifyAdminToken };
 export type { AdminSessionPayload };
@@ -54,16 +59,10 @@ export function clearAdminSessionCookie(response: NextResponse): void {
   });
 }
 
-/**
- * Ensures the initial admin account exists if zero admin users exist in MongoDB
- * and ADMIN_INITIAL_PASSWORD is configured in server environment variables.
- * Never hardcodes plaintext credentials.
- */
-export async function ensureInitialAdmin(): Promise<IAdminUser | null> {
-  await connectDB();
-  const existingCount = await AdminUser.countDocuments();
+export async function ensureInitialAdmin(): Promise<AdminUserRecord | null> {
+  const existingCount = await countAdminUsersRepo();
   if (existingCount > 0) {
-    return AdminUser.findOne({ email: getConfiguredAdminEmail() });
+    return findAdminByEmailRepo(getConfiguredAdminEmail());
   }
 
   const initialPassword = getInitialAdminPassword();
@@ -74,14 +73,12 @@ export async function ensureInitialAdmin(): Promise<IAdminUser | null> {
   const email = getConfiguredAdminEmail();
   const passwordHash = await hashPassword(initialPassword);
 
-  const created = await AdminUser.create({
+  return createAdminUserRepo({
     email,
     name: 'Anuj Singh',
     role: 'super_admin',
     passwordHash,
   });
-
-  return created;
 }
 
 export async function requireAdminApi(): Promise<
@@ -100,8 +97,7 @@ export async function requireAdminApi(): Promise<
   }
 
   try {
-    await connectDB();
-    const admin = await AdminUser.findById(session.sub).select('email role name');
+    const admin = await findAdminByIdRepo(session.sub);
     if (!admin) {
       return {
         authorized: false,
@@ -114,7 +110,7 @@ export async function requireAdminApi(): Promise<
     return {
       authorized: true,
       session: {
-        sub: admin._id.toString(),
+        sub: admin._id,
         email: admin.email,
         name: admin.name,
         role: admin.role,

@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import mongoose from 'mongoose';
 import { requireAdminApi } from '@/lib/auth';
-import { Inquiry, INQUIRY_STATUSES } from '@/models/Inquiry';
 import { logAdminActivity } from '@/lib/activity';
 import { getClientIp } from '@/lib/rate-limit';
+import { exportInquiriesRepo } from '@/lib/repo';
 
 function escapeCsvCell(value: unknown): string {
   const str = String(value ?? '');
-  // Guard against CSV formula injection in spreadsheet software
   const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
   return `"${safe.replace(/"/g, '""')}"`;
 }
@@ -21,26 +19,14 @@ export async function GET(request: NextRequest) {
     const status = request.nextUrl.searchParams.get('status')?.trim() || '';
     const service = request.nextUrl.searchParams.get('service')?.trim() || '';
 
-    const query: Record<string, unknown> = {};
+    const ids = idsParam
+      ? idsParam
+          .split(',')
+          .map((id) => id.trim())
+          .filter(Boolean)
+      : undefined;
 
-    if (idsParam) {
-      const validIds = idsParam
-        .split(',')
-        .map((id) => id.trim())
-        .filter((id) => mongoose.Types.ObjectId.isValid(id));
-      if (validIds.length > 0) {
-        query._id = { $in: validIds };
-      }
-    } else {
-      if (status && status !== 'All' && (INQUIRY_STATUSES as readonly string[]).includes(status)) {
-        query.status = status;
-      }
-      if (service && service !== 'All') {
-        query.service = service;
-      }
-    }
-
-    const inquiries = await Inquiry.find(query).sort({ createdAt: -1 }).lean();
+    const inquiries = await exportInquiriesRepo({ ids, status, service });
 
     const headers = [
       'Inquiry ID',

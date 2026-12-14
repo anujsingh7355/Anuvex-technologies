@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApi } from '@/lib/auth';
-import { Inquiry, INQUIRY_STATUSES } from '@/models/Inquiry';
+import { listInquiriesRepo } from '@/lib/repo';
 
 export async function GET(request: NextRequest) {
   const auth = await requireAdminApi();
@@ -13,38 +13,14 @@ export async function GET(request: NextRequest) {
     const page = Math.max(1, Number(request.nextUrl.searchParams.get('page') || 1));
     const limit = Math.min(100, Math.max(1, Number(request.nextUrl.searchParams.get('limit') || 25)));
 
-    const query: Record<string, unknown> = {};
-
-    if (status && status !== 'All' && (INQUIRY_STATUSES as readonly string[]).includes(status)) {
-      query.status = status;
-    }
-
-    if (service && service !== 'All') {
-      query.service = service;
-    }
-
-    if (search) {
-      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp(escaped, 'i');
-      query.$or = [{ name: regex }, { email: regex }, { inquiryId: regex }];
-    }
-
-    const [inquiries, total, distinctServices] = await Promise.all([
-      Inquiry.find(query)
-        .sort({ createdAt: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean(),
-      Inquiry.countDocuments(query),
-      Inquiry.distinct('service'),
-    ]);
+    const result = await listInquiriesRepo({ search, status, service, page, limit });
 
     return NextResponse.json({
-      inquiries,
-      total,
+      inquiries: result.inquiries,
+      total: result.total,
       page,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
-      services: distinctServices.filter(Boolean).sort(),
+      totalPages: Math.max(1, Math.ceil(result.total / limit)),
+      services: result.services,
     });
   } catch (err) {
     console.error('Admin inquiries GET error:', err);

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB, DatabaseNotConfiguredError } from '@/lib/db';
+import { DatabaseNotConfiguredError } from '@/lib/db';
 import { adminLoginSchema } from '@/lib/validations';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import {
@@ -8,9 +8,9 @@ import {
   signAdminToken,
   verifyPassword,
 } from '@/lib/auth';
-import { AdminUser } from '@/models/AdminUser';
 import { logAdminActivity } from '@/lib/activity';
 import { isAuthSecretConfigured } from '@/lib/env';
+import { findAdminByEmailRepo, updateAdminUserRepo } from '@/lib/repo';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
@@ -47,11 +47,9 @@ export async function POST(request: NextRequest) {
     const email = parsed.data.email.toLowerCase();
     const password = parsed.data.password;
 
-    await connectDB();
-    // Lazily initializes admin only if zero admin accounts exist and ADMIN_INITIAL_PASSWORD is set
     await ensureInitialAdmin();
 
-    const admin = await AdminUser.findOne({ email });
+    const admin = await findAdminByEmailRepo(email);
     if (!admin) {
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
     }
@@ -69,11 +67,11 @@ export async function POST(request: NextRequest) {
     const passwordValid = await verifyPassword(password, admin.passwordHash);
     if (!passwordValid) {
       const nextAttempts = (admin.failedLoginAttempts || 0) + 1;
-      admin.failedLoginAttempts = nextAttempts;
-      if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
-        admin.lockUntil = new Date(Date.now() + LOCK_DURATION_MS);
-      }
-      await admin.save();
+      await updateAdminUserRepo(admin._id, {
+        failedLoginAttempts: nextAttempts,
+        lockUntil:
+          nextAttempts >= MAX_FAILED_ATTEMPTS ? new Date(Date.now() + LOCK_DURATION_MS) : null,
+      });
 
       await logAdminActivity({
         action: 'ADMIN_LOGIN_FAILED',
@@ -86,13 +84,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
     }
 
-    admin.failedLoginAttempts = 0;
-    admin.lockUntil = null;
-    admin.lastLoginAt = new Date();
-    await admin.save();
+    await updateAdminUserRepo(admin._id, {
+      failedLoginAttempts: 0,
+      lockUntil: null,
+      lastLoginAt: new Date(),
+    });
 
     const token = await signAdminToken({
-      sub: admin._id.toString(),
+      sub: admin._id,
       email: admin.email,
       name: admin.name,
       role: admin.role,
@@ -120,7 +119,7 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     if (err instanceof DatabaseNotConfiguredError) {
       return NextResponse.json(
-        { error: 'Database is not configured. Set MONGODB_URI to enable admin login.' },
+        { error: 'Database is not configured. Set MONGODB_URI or DATABASE_URL to enable admin login.' },
         { status: 503 }
       );
     }

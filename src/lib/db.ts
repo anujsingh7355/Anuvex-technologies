@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { getMongoUri, isDatabaseConfigured } from './env';
+import { getMongoUri, isMongoConfigured } from './env';
 
 export class DatabaseNotConfiguredError extends Error {
   constructor(message = 'Database connection is not configured. Please set MONGODB_URI.') {
@@ -21,7 +21,7 @@ const cached: MongooseCache = global.mongooseCache ?? { conn: null, promise: nul
 global.mongooseCache = cached;
 
 export async function connectDB(): Promise<typeof mongoose> {
-  if (!isDatabaseConfigured()) {
+  if (!isMongoConfigured()) {
     throw new DatabaseNotConfiguredError();
   }
 

@@ -16,9 +16,35 @@ function normalizeMongoUri(raw?: string): string {
   return val;
 }
 
-export function isDatabaseConfigured(): boolean {
+export function isMongoConfigured(): boolean {
   const uri = normalizeMongoUri(process.env.MONGODB_URI);
-  return Boolean(uri && (uri.startsWith('mongodb://') || uri.startsWith('mongodb+srv://')));
+  if (!uri) return false;
+  if (!(uri.startsWith('mongodb://') || uri.startsWith('mongodb+srv://'))) return false;
+  // Reject obvious placeholder values like @... or <cluster> so fallback to Postgres works cleanly
+  if (uri.includes('@...') || uri.includes('<cluster>') || uri.includes('<username>')) {
+    return false;
+  }
+  return true;
+}
+
+export function getPostgresUri(): string {
+  const raw = (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
+  return raw;
+}
+
+export function isPostgresConfigured(): boolean {
+  const uri = getPostgresUri();
+  return Boolean(uri && (uri.startsWith('postgres://') || uri.startsWith('postgresql://')));
+}
+
+export function getDatabaseBackend(): 'mongodb' | 'postgres' | null {
+  if (isMongoConfigured()) return 'mongodb';
+  if (isPostgresConfigured()) return 'postgres';
+  return null;
+}
+
+export function isDatabaseConfigured(): boolean {
+  return getDatabaseBackend() !== null;
 }
 
 export function getMongoUri(): string {
@@ -35,7 +61,6 @@ export function getAuthSecret(): Uint8Array {
     if (process.env.NODE_ENV === 'production') {
       throw new Error('AUTH_SECRET must be configured with at least 16 characters in production.');
     }
-    // Development-only ephemeral fallback when AUTH_SECRET is unset locally
     return new TextEncoder().encode('anuvex-dev-only-secret-change-in-production');
   }
   return new TextEncoder().encode(secret);

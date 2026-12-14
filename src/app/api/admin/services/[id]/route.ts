@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import mongoose from 'mongoose';
 import { requireAdminApi } from '@/lib/auth';
-import { Service } from '@/models/Service';
 import { serviceSchema } from '@/lib/validations';
 import { logAdminActivity } from '@/lib/activity';
 import { getClientIp } from '@/lib/rate-limit';
+import { deleteServiceRepo, updateServiceRepo } from '@/lib/repo';
 
 export async function PATCH(
   request: NextRequest,
@@ -15,10 +14,6 @@ export async function PATCH(
 
   try {
     const { id } = await context.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return NextResponse.json({ error: 'Invalid service ID.' }, { status: 400 });
-    }
-
     const body = await request.json().catch(() => null);
     const parsed = serviceSchema.partial().safeParse(body);
     if (!parsed.success) {
@@ -28,18 +23,7 @@ export async function PATCH(
       );
     }
 
-    if (parsed.data.slug) {
-      const conflict = await Service.findOne({ slug: parsed.data.slug, _id: { $ne: id } }).lean();
-      if (conflict) {
-        return NextResponse.json({ error: 'Slug already in use by another service.' }, { status: 409 });
-      }
-    }
-
-    const updated = await Service.findByIdAndUpdate(id, parsed.data, {
-      new: true,
-      runValidators: true,
-    });
-
+    const updated = await updateServiceRepo(id, parsed.data);
     if (!updated) {
       return NextResponse.json({ error: 'Service not found.' }, { status: 404 });
     }
@@ -55,6 +39,12 @@ export async function PATCH(
 
     return NextResponse.json({ service: updated, message: 'Service updated successfully.' });
   } catch (err) {
+    if (err instanceof Error && err.message === 'INVALID_ID') {
+      return NextResponse.json({ error: 'Invalid service ID.' }, { status: 400 });
+    }
+    if (err instanceof Error && err.message === 'SLUG_CONFLICT') {
+      return NextResponse.json({ error: 'Slug already in use by another service.' }, { status: 409 });
+    }
     console.error('Admin service PATCH error:', err);
     return NextResponse.json({ error: 'Failed to update service.' }, { status: 500 });
   }
@@ -69,11 +59,7 @@ export async function DELETE(
 
   try {
     const { id } = await context.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return NextResponse.json({ error: 'Invalid service ID.' }, { status: 400 });
-    }
-
-    const deleted = await Service.findByIdAndDelete(id);
+    const deleted = await deleteServiceRepo(id);
     if (!deleted) {
       return NextResponse.json({ error: 'Service not found.' }, { status: 404 });
     }
@@ -89,6 +75,9 @@ export async function DELETE(
 
     return NextResponse.json({ message: 'Service deleted successfully.' });
   } catch (err) {
+    if (err instanceof Error && err.message === 'INVALID_ID') {
+      return NextResponse.json({ error: 'Invalid service ID.' }, { status: 400 });
+    }
     console.error('Admin service DELETE error:', err);
     return NextResponse.json({ error: 'Failed to delete service.' }, { status: 500 });
   }

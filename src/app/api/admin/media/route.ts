@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApi } from '@/lib/auth';
-import { MediaAsset } from '@/models/MediaAsset';
 import { logAdminActivity } from '@/lib/activity';
 import { getClientIp } from '@/lib/rate-limit';
+import { createMediaAssetRepo, listMediaAssetsRepo } from '@/lib/repo';
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/png',
@@ -17,22 +17,8 @@ export async function GET() {
   if (!auth.authorized) return auth.response;
 
   try {
-    const assets = await MediaAsset.find()
-      .sort({ createdAt: -1 })
-      .limit(30)
-      .select('_id filename mimeType size createdAt')
-      .lean();
-
-    return NextResponse.json({
-      assets: assets.map((a) => ({
-        _id: a._id.toString(),
-        filename: a.filename,
-        mimeType: a.mimeType,
-        size: a.size,
-        url: `/api/media/${a._id.toString()}`,
-        createdAt: a.createdAt,
-      })),
-    });
+    const assets = await listMediaAssetsRepo();
+    return NextResponse.json({ assets });
   } catch (err) {
     console.error('Media list error:', err);
     return NextResponse.json({ error: 'Failed to list uploaded media.' }, { status: 500 });
@@ -68,7 +54,7 @@ export async function POST(request: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    const created = await MediaAsset.create({
+    const asset = await createMediaAssetRepo({
       filename: file.name.slice(0, 120),
       mimeType: file.type,
       size: file.size,
@@ -76,26 +62,18 @@ export async function POST(request: NextRequest) {
       uploadedBy: auth.session.email,
     });
 
-    const url = `/api/media/${created._id.toString()}`;
-
     await logAdminActivity({
       action: 'MEDIA_UPLOADED',
       actorEmail: auth.session.email,
       targetType: 'Media',
-      targetId: created._id.toString(),
-      details: `Uploaded image "${created.filename}" (${Math.round(created.size / 1024)} KB).`,
+      targetId: asset._id,
+      details: `Uploaded image "${asset.filename}" (${Math.round(asset.size / 1024)} KB).`,
       ipAddress: getClientIp(request.headers),
     });
 
     return NextResponse.json(
       {
-        asset: {
-          _id: created._id.toString(),
-          filename: created.filename,
-          mimeType: created.mimeType,
-          size: created.size,
-          url,
-        },
+        asset,
         message: 'Image uploaded successfully.',
       },
       { status: 201 }

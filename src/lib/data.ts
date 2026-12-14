@@ -1,4 +1,3 @@
-import { connectDB } from './db';
 import { isDatabaseConfigured, getEnvWhatsAppNumber } from './env';
 import {
   DEFAULT_FAQS,
@@ -10,49 +9,18 @@ import {
   ServiceItemDTO,
   WebsiteSettingsDTO,
 } from './defaults';
-import { Service } from '@/models/Service';
-import { PortfolioProject } from '@/models/PortfolioProject';
-import { Faq } from '@/models/Faq';
-import { WebsiteSettings } from '@/models/WebsiteSettings';
+import {
+  ensureSeededRepo,
+  getProjectBySlugRepo,
+  getSettingsDoc,
+  listFaqsRepo,
+  listProjectsRepo,
+  listServicesRepo,
+} from './repo';
 
-/**
- * Ensures initial public content collections are seeded once when the database is connected.
- * Uses idempotent count checks so existing admin edits are never overwritten.
- */
 export async function ensureDefaultContentSeeded(): Promise<void> {
   if (!isDatabaseConfigured()) return;
-
-  await connectDB();
-
-  const [serviceCount, projectCount, faqCount, settingsDoc] = await Promise.all([
-    Service.countDocuments(),
-    PortfolioProject.countDocuments(),
-    Faq.countDocuments(),
-    WebsiteSettings.findOne({ key: 'primary' }).select('_id').lean(),
-  ]);
-
-  const tasks: Promise<unknown>[] = [];
-
-  if (serviceCount === 0) {
-    tasks.push(Service.insertMany(DEFAULT_SERVICES));
-  }
-  if (projectCount === 0) {
-    tasks.push(PortfolioProject.insertMany(DEFAULT_PORTFOLIO_PROJECTS));
-  }
-  if (faqCount === 0) {
-    tasks.push(Faq.insertMany(DEFAULT_FAQS));
-  }
-  if (!settingsDoc) {
-    tasks.push(WebsiteSettings.create({ key: 'primary', ...DEFAULT_WEBSITE_SETTINGS }));
-  }
-
-  if (tasks.length > 0) {
-    await Promise.all(tasks);
-  }
-}
-
-function serialize<T>(doc: unknown): T {
-  return JSON.parse(JSON.stringify(doc)) as T;
+  await ensureSeededRepo();
 }
 
 export async function getPublicSettings(): Promise<WebsiteSettingsDTO> {
@@ -66,8 +34,7 @@ export async function getPublicSettings(): Promise<WebsiteSettingsDTO> {
   }
 
   try {
-    await ensureDefaultContentSeeded();
-    const doc = await WebsiteSettings.findOne({ key: 'primary' }).lean();
+    const doc = await getSettingsDoc();
     if (!doc) {
       return {
         ...DEFAULT_WEBSITE_SETTINGS,
@@ -77,7 +44,7 @@ export async function getPublicSettings(): Promise<WebsiteSettingsDTO> {
 
     const merged: WebsiteSettingsDTO = {
       ...DEFAULT_WEBSITE_SETTINGS,
-      ...serialize<WebsiteSettingsDTO>(doc),
+      ...doc,
       socialLinks: {
         ...DEFAULT_WEBSITE_SETTINGS.socialLinks,
         ...(doc.socialLinks || {}),
@@ -91,7 +58,7 @@ export async function getPublicSettings(): Promise<WebsiteSettingsDTO> {
         ...(doc.about || {}),
         values:
           doc.about?.values && doc.about.values.length > 0
-            ? serialize(doc.about.values)
+            ? doc.about.values
             : DEFAULT_WEBSITE_SETTINGS.about.values,
       },
       homepageSections: {
@@ -139,13 +106,11 @@ export async function getPublicServices(options?: {
   }
 
   try {
-    await ensureDefaultContentSeeded();
-    const query: Record<string, unknown> = { isEnabled: true };
-    if (options?.featuredOnly) query.isFeatured = true;
-    if (options?.category) query.category = options.category;
-
-    const docs = await Service.find(query).sort({ displayOrder: 1, createdAt: 1 }).lean();
-    return serialize<ServiceItemDTO[]>(docs);
+    return await listServicesRepo({
+      enabledOnly: true,
+      featuredOnly: options?.featuredOnly,
+      category: options?.category,
+    });
   } catch (err) {
     console.error('Error loading services (falling back to defaults):', err);
     return filterDefaults();
@@ -171,15 +136,11 @@ export async function getPublicPortfolioProjects(options?: {
   }
 
   try {
-    await ensureDefaultContentSeeded();
-    const query: Record<string, unknown> = { isPublished: true };
-    if (options?.featuredOnly) query.isFeatured = true;
-    if (options?.category && options.category !== 'All') query.category = options.category;
-
-    const docs = await PortfolioProject.find(query)
-      .sort({ displayOrder: 1, createdAt: -1 })
-      .lean();
-    return serialize<PortfolioItemDTO[]>(docs);
+    return await listProjectsRepo({
+      publishedOnly: true,
+      featuredOnly: options?.featuredOnly,
+      category: options?.category,
+    });
   } catch (err) {
     console.error('Error loading portfolio projects (falling back to defaults):', err);
     return filterDefaults();
@@ -192,9 +153,7 @@ export async function getPublicProjectBySlug(slug: string): Promise<PortfolioIte
   }
 
   try {
-    await ensureDefaultContentSeeded();
-    const doc = await PortfolioProject.findOne({ slug, isPublished: true }).lean();
-    return doc ? serialize<PortfolioItemDTO>(doc) : null;
+    return await getProjectBySlugRepo(slug);
   } catch (err) {
     console.error('Error loading project by slug:', err);
     return DEFAULT_PORTFOLIO_PROJECTS.find((p) => p.slug === slug && p.isPublished) || null;
@@ -207,11 +166,7 @@ export async function getPublicFaqs(): Promise<FaqItemDTO[]> {
   }
 
   try {
-    await ensureDefaultContentSeeded();
-    const docs = await Faq.find({ isPublished: true })
-      .sort({ displayOrder: 1, createdAt: 1 })
-      .lean();
-    return serialize<FaqItemDTO[]>(docs);
+    return await listFaqsRepo(true);
   } catch (err) {
     console.error('Error loading FAQs (falling back to defaults):', err);
     return DEFAULT_FAQS.filter((f) => f.isPublished);

@@ -1,18 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApi } from '@/lib/auth';
-import { Faq } from '@/models/Faq';
 import { faqSchema } from '@/lib/validations';
-import { ensureDefaultContentSeeded } from '@/lib/data';
 import { logAdminActivity } from '@/lib/activity';
 import { getClientIp } from '@/lib/rate-limit';
+import { createFaqRepo, listFaqsRepo } from '@/lib/repo';
 
 export async function GET() {
   const auth = await requireAdminApi();
   if (!auth.authorized) return auth.response;
 
   try {
-    await ensureDefaultContentSeeded();
-    const faqs = await Faq.find().sort({ displayOrder: 1, createdAt: 1 }).lean();
+    const faqs = await listFaqsRepo(false);
     return NextResponse.json({ faqs });
   } catch (err) {
     console.error('Admin FAQs GET error:', err);
@@ -34,13 +32,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const created = await Faq.create(parsed.data);
+    const created = await createFaqRepo(parsed.data);
 
     await logAdminActivity({
       action: 'FAQ_CREATED',
       actorEmail: auth.session.email,
       targetType: 'Faq',
-      targetId: created._id.toString(),
+      targetId: created._id,
       details: `Created FAQ: "${created.question.slice(0, 60)}".`,
       ipAddress: getClientIp(request.headers),
     });

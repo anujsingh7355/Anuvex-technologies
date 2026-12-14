@@ -1,9 +1,13 @@
-import { connectDB } from '../lib/db';
+import { isDatabaseConfigured } from '../lib/env';
 import { ensureDefaultContentSeeded } from '../lib/data';
 import { ensureInitialAdmin } from '../lib/auth';
 
 async function main() {
-  await connectDB();
+  if (!isDatabaseConfigured()) {
+    console.error('ERROR: Set MONGODB_URI or DATABASE_URL in .env.local.');
+    process.exit(1);
+  }
+
   await ensureDefaultContentSeeded();
   const admin = await ensureInitialAdmin();
 

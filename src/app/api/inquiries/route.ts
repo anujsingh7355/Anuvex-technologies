@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { connectDB, DatabaseNotConfiguredError } from '@/lib/db';
-import { Inquiry } from '@/models/Inquiry';
+import { DatabaseNotConfiguredError } from '@/lib/db';
 import { inquiryFormSchema } from '@/lib/validations';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { createSubmissionFingerprint, generateInquiryId } from '@/lib/utils';
+import { createInquiryRepo, findRecentDuplicateInquiryRepo } from '@/lib/repo';
 
 export async function POST(request: NextRequest) {
   try {
     const ip = getClientIp(request.headers);
-    const rate = checkRateLimit(`inquiry:${ip}`, 8, 10 * 60 * 1000); // 8 submissions per 10 min per IP
+    const rate = checkRateLimit(`inquiry:${ip}`, 8, 10 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         {
@@ -27,12 +27,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
     }
 
-    // Spam honeypot check
     if (typeof body.website === 'string' && body.website.trim().length > 0) {
       return NextResponse.json({ error: 'Submission rejected by spam filter.' }, { status: 400 });
     }
 
-    // Basic bot timing check (forms submitted faster than 1.2s after mount)
     if (
       typeof body.formRenderedAt === 'number' &&
       Date.now() - body.formRenderedAt < 1200
@@ -56,18 +54,10 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
-    await connectDB();
-
     const fingerprint = createSubmissionFingerprint(data.email, data.service, data.description);
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
 
-    const duplicate = await Inquiry.findOne({
-      submissionFingerprint: fingerprint,
-      createdAt: { $gte: fiveMinutesAgo },
-    })
-      .select('inquiryId')
-      .lean();
-
+    const duplicate = await findRecentDuplicateInquiryRepo(fingerprint, fiveMinutesAgo);
     if (duplicate) {
       return NextResponse.json(
         {
@@ -80,7 +70,7 @@ export async function POST(request: NextRequest) {
     const ipHash = crypto.createHash('sha256').update(ip).digest('hex').slice(0, 16);
     const inquiryId = generateInquiryId();
 
-    const created = await Inquiry.create({
+    const created = await createInquiryRepo({
       inquiryId,
       name: data.name,
       email: data.email.toLowerCase(),
@@ -90,7 +80,6 @@ export async function POST(request: NextRequest) {
       description: data.description,
       deadline: data.deadline || undefined,
       source: data.source || 'contact',
-      status: 'New',
       submissionFingerprint: fingerprint,
       ipHash,
     });

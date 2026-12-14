@@ -1,5 +1,4 @@
-import { connectDB } from './db';
-import { AdminActivityLog } from '@/models/AdminActivityLog';
+import { insertActivityLogRepo } from './repo';
 
 interface LogParams {
   action: string;
@@ -12,17 +11,8 @@ interface LogParams {
 
 export async function logAdminActivity(params: LogParams): Promise<void> {
   try {
-    await connectDB();
-    await AdminActivityLog.create({
-      action: params.action,
-      actorEmail: params.actorEmail,
-      targetType: params.targetType,
-      targetId: params.targetId,
-      details: params.details,
-      ipAddress: params.ipAddress,
-    });
+    await insertActivityLogRepo(params);
   } catch (error) {
-    // Activity logging should never break primary admin operations
-    console.error('Failed to write AdminActivityLog:', error);
+    console.error('Failed to write activity log:', error);
   }
 }

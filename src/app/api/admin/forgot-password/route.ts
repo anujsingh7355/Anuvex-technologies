@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { z } from 'zod';
-import { connectDB, DatabaseNotConfiguredError } from '@/lib/db';
-import { AdminUser } from '@/models/AdminUser';
+import { DatabaseNotConfiguredError } from '@/lib/db';
 import { hashResetToken } from '@/lib/auth';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { getSiteUrl } from '@/lib/env';
 import { logAdminActivity } from '@/lib/activity';
+import { findAdminByEmailRepo, updateAdminUserRepo } from '@/lib/repo';
 
 const forgotSchema = z.object({
   email: z.string().trim().email('Valid admin email is required.'),
@@ -31,18 +31,17 @@ export async function POST(request: NextRequest) {
     }
 
     const email = parsed.data.email.toLowerCase();
-    await connectDB();
-
-    const admin = await AdminUser.findOne({ email });
+    const admin = await findAdminByEmailRepo(email);
     const smtpConfigured = Boolean(
       process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
     );
 
     if (admin && smtpConfigured) {
       const rawToken = crypto.randomBytes(32).toString('hex');
-      admin.passwordResetTokenHash = hashResetToken(rawToken);
-      admin.passwordResetExpires = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
-      await admin.save();
+      await updateAdminUserRepo(admin._id, {
+        passwordResetTokenHash: hashResetToken(rawToken),
+        passwordResetExpires: new Date(Date.now() + 30 * 60 * 1000),
+      });
 
       const resetUrl = `${getSiteUrl()}/admin/reset-password?email=${encodeURIComponent(
         admin.email
@@ -64,8 +63,7 @@ export async function POST(request: NextRequest) {
         subject: 'Anuvex Technologies — Admin Password Reset',
         text: `Reset your admin password using this link (valid for 30 minutes): ${resetUrl}`,
         html: `<p>A password reset was requested for your Anuvex Technologies admin panel.</p>
-               <p><a href="${resetUrl}">Click here to reset your password</a> (valid for 30 minutes).</p>
-               <p>If you did not request this, you can safely ignore this email.</p>`,
+               <p><a href="${resetUrl}">Click here to reset your password</a> (valid for 30 minutes).</p>`,
       });
 
       await logAdminActivity({

@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import mongoose from 'mongoose';
 import { requireAdminApi } from '@/lib/auth';
-import { PortfolioProject } from '@/models/PortfolioProject';
 import { portfolioProjectSchema } from '@/lib/validations';
 import { logAdminActivity } from '@/lib/activity';
 import { getClientIp } from '@/lib/rate-limit';
+import { deleteProjectRepo, updateProjectRepo } from '@/lib/repo';
 
 export async function PATCH(
   request: NextRequest,
@@ -15,10 +14,6 @@ export async function PATCH(
 
   try {
     const { id } = await context.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return NextResponse.json({ error: 'Invalid project ID.' }, { status: 400 });
-    }
-
     const body = await request.json().catch(() => null);
     const parsed = portfolioProjectSchema.partial().safeParse(body);
     if (!parsed.success) {
@@ -28,21 +23,7 @@ export async function PATCH(
       );
     }
 
-    if (parsed.data.slug) {
-      const conflict = await PortfolioProject.findOne({
-        slug: parsed.data.slug,
-        _id: { $ne: id },
-      }).lean();
-      if (conflict) {
-        return NextResponse.json({ error: 'Slug is already in use by another project.' }, { status: 409 });
-      }
-    }
-
-    const updated = await PortfolioProject.findByIdAndUpdate(id, parsed.data, {
-      new: true,
-      runValidators: true,
-    });
-
+    const updated = await updateProjectRepo(id, parsed.data);
     if (!updated) {
       return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
     }
@@ -51,13 +32,19 @@ export async function PATCH(
       action: 'PORTFOLIO_UPDATED',
       actorEmail: auth.session.email,
       targetType: 'Portfolio',
-      targetId: updated._id.toString(),
+      targetId: id,
       details: `Updated portfolio project "${updated.title}".`,
       ipAddress: getClientIp(request.headers),
     });
 
     return NextResponse.json({ project: updated, message: 'Project updated successfully.' });
   } catch (err) {
+    if (err instanceof Error && err.message === 'INVALID_ID') {
+      return NextResponse.json({ error: 'Invalid project ID.' }, { status: 400 });
+    }
+    if (err instanceof Error && err.message === 'SLUG_CONFLICT') {
+      return NextResponse.json({ error: 'Slug is already in use by another project.' }, { status: 409 });
+    }
     console.error('Admin portfolio PATCH error:', err);
     return NextResponse.json({ error: 'Failed to update project.' }, { status: 500 });
   }
@@ -72,11 +59,7 @@ export async function DELETE(
 
   try {
     const { id } = await context.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return NextResponse.json({ error: 'Invalid project ID.' }, { status: 400 });
-    }
-
-    const deleted = await PortfolioProject.findByIdAndDelete(id);
+    const deleted = await deleteProjectRepo(id);
     if (!deleted) {
       return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
     }
@@ -92,6 +75,9 @@ export async function DELETE(
 
     return NextResponse.json({ message: 'Project deleted successfully.' });
   } catch (err) {
+    if (err instanceof Error && err.message === 'INVALID_ID') {
+      return NextResponse.json({ error: 'Invalid project ID.' }, { status: 400 });
+    }
     console.error('Admin portfolio DELETE error:', err);
     return NextResponse.json({ error: 'Failed to delete project.' }, { status: 500 });
   }

@@ -1,34 +1,38 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { isDatabaseConfigured } from '@/lib/env';
+import { getDatabaseBackend } from '@/lib/env';
+import { ensurePgSchema, getPgPool } from '@/lib/pg';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  if (!isDatabaseConfigured()) {
-    const raw = process.env.MONGODB_URI?.trim() || '';
-    const scheme = raw.includes('://') ? raw.split('://')[0] : raw ? 'no-scheme' : 'empty';
+  const backend = getDatabaseBackend();
+  if (!backend) {
     return NextResponse.json(
       {
         ok: false,
         database: 'unconfigured',
-        scheme,
-        message:
-          'MONGODB_URI is missing or does not start with mongodb:// or mongodb+srv://.',
+        message: 'Set MONGODB_URI or DATABASE_URL to connect your database.',
       },
       { status: 503 }
     );
   }
 
   try {
-    await connectDB();
-    return NextResponse.json({ ok: true, database: 'connected' });
+    if (backend === 'mongodb') {
+      await connectDB();
+      return NextResponse.json({ ok: true, database: 'connected', provider: 'mongodb' });
+    }
+
+    await ensurePgSchema();
+    await getPgPool().query('SELECT 1');
+    return NextResponse.json({ ok: true, database: 'connected', provider: 'postgresql' });
   } catch (err) {
     console.error('Healthcheck DB failure:', err);
-    const rawReason = err instanceof Error ? err.message : 'Unable to reach MongoDB.';
-    const safeReason = rawReason.replace(/mongodb(\+srv)?:\/\/[^@\s]+@/gi, 'mongodb://***@');
+    const rawReason = err instanceof Error ? err.message : 'Unable to reach database.';
+    const safeReason = rawReason.replace(/(mongodb(\+srv)?|postgres(ql)?):\/\/[^@\s]+@/gi, '$1://***@');
     return NextResponse.json(
-      { ok: false, database: 'error', message: safeReason },
+      { ok: false, database: 'error', provider: backend, message: safeReason },
       { status: 503 }
     );
   }

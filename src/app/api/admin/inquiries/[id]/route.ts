@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import mongoose from 'mongoose';
 import { requireAdminApi } from '@/lib/auth';
-import { Inquiry } from '@/models/Inquiry';
 import { inquiryUpdateSchema } from '@/lib/validations';
 import { logAdminActivity } from '@/lib/activity';
 import { getClientIp } from '@/lib/rate-limit';
+import { deleteInquiryRepo, getInquiryByIdRepo, updateInquiryRepo } from '@/lib/repo';
 
 export async function GET(
   _request: NextRequest,
@@ -13,17 +12,19 @@ export async function GET(
   const auth = await requireAdminApi();
   if (!auth.authorized) return auth.response;
 
-  const { id } = await context.params;
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    return NextResponse.json({ error: 'Invalid inquiry ID.' }, { status: 400 });
+  try {
+    const { id } = await context.params;
+    const inquiry = await getInquiryByIdRepo(id);
+    if (!inquiry) {
+      return NextResponse.json({ error: 'Inquiry not found.' }, { status: 404 });
+    }
+    return NextResponse.json({ inquiry });
+  } catch (err) {
+    if (err instanceof Error && err.message === 'INVALID_ID') {
+      return NextResponse.json({ error: 'Invalid inquiry ID.' }, { status: 400 });
+    }
+    return NextResponse.json({ error: 'Failed to fetch inquiry.' }, { status: 500 });
   }
-
-  const inquiry = await Inquiry.findById(id).lean();
-  if (!inquiry) {
-    return NextResponse.json({ error: 'Inquiry not found.' }, { status: 404 });
-  }
-
-  return NextResponse.json({ inquiry });
 }
 
 export async function PATCH(
@@ -35,10 +36,6 @@ export async function PATCH(
 
   try {
     const { id } = await context.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return NextResponse.json({ error: 'Invalid inquiry ID.' }, { status: 400 });
-    }
-
     const body = await request.json().catch(() => null);
     const parsed = inquiryUpdateSchema.safeParse(body);
     if (!parsed.success) {
@@ -48,43 +45,33 @@ export async function PATCH(
       );
     }
 
-    const inquiry = await Inquiry.findById(id);
-    if (!inquiry) {
+    const result = await updateInquiryRepo(id, {
+      status: parsed.data.status,
+      note: parsed.data.noteText
+        ? { text: parsed.data.noteText, author: auth.session.email }
+        : undefined,
+    });
+
+    if (!result) {
       return NextResponse.json({ error: 'Inquiry not found.' }, { status: 404 });
     }
 
-    const changes: string[] = [];
-
-    if (parsed.data.status && parsed.data.status !== inquiry.status) {
-      const oldStatus = inquiry.status;
-      inquiry.status = parsed.data.status;
-      changes.push(`status ${oldStatus} -> ${parsed.data.status}`);
-    }
-
-    if (parsed.data.noteText) {
-      inquiry.internalNotes.push({
-        text: parsed.data.noteText,
-        author: auth.session.email,
-        createdAt: new Date(),
-      });
-      changes.push('added internal note');
-    }
-
-    await inquiry.save();
-
-    if (changes.length > 0) {
+    if (result.changes.length > 0) {
       await logAdminActivity({
         action: 'INQUIRY_UPDATED',
         actorEmail: auth.session.email,
         targetType: 'Inquiry',
-        targetId: inquiry.inquiryId,
-        details: `Updated inquiry ${inquiry.inquiryId}: ${changes.join(', ')}.`,
+        targetId: result.inquiry.inquiryId,
+        details: `Updated inquiry ${result.inquiry.inquiryId}: ${result.changes.join(', ')}.`,
         ipAddress: getClientIp(request.headers),
       });
     }
 
-    return NextResponse.json({ inquiry, message: 'Inquiry updated successfully.' });
+    return NextResponse.json({ inquiry: result.inquiry, message: 'Inquiry updated successfully.' });
   } catch (err) {
+    if (err instanceof Error && err.message === 'INVALID_ID') {
+      return NextResponse.json({ error: 'Invalid inquiry ID.' }, { status: 400 });
+    }
     console.error('Admin inquiry PATCH error:', err);
     return NextResponse.json({ error: 'Failed to update inquiry.' }, { status: 500 });
   }
@@ -99,11 +86,7 @@ export async function DELETE(
 
   try {
     const { id } = await context.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return NextResponse.json({ error: 'Invalid inquiry ID.' }, { status: 400 });
-    }
-
-    const deleted = await Inquiry.findByIdAndDelete(id);
+    const deleted = await deleteInquiryRepo(id);
     if (!deleted) {
       return NextResponse.json({ error: 'Inquiry not found.' }, { status: 404 });
     }
@@ -119,6 +102,9 @@ export async function DELETE(
 
     return NextResponse.json({ message: 'Inquiry deleted successfully.' });
   } catch (err) {
+    if (err instanceof Error && err.message === 'INVALID_ID') {
+      return NextResponse.json({ error: 'Invalid inquiry ID.' }, { status: 400 });
+    }
     console.error('Admin inquiry DELETE error:', err);
     return NextResponse.json({ error: 'Failed to delete inquiry.' }, { status: 500 });
   }

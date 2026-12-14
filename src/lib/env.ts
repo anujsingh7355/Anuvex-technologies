@@ -10,6 +10,9 @@ function normalizeMongoUri(raw?: string): string {
   ) {
     val = val.slice(1, -1).trim();
   }
+  if (/^mangodb(\+srv)?:\/\//i.test(val)) {
+    val = val.replace(/^mangodb(\+srv)?:\/\//i, (_, srv) => `mongodb${srv || ''}://`);
+  }
   return val;
 }
 

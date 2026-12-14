@@ -1,10 +1,25 @@
+function normalizeMongoUri(raw?: string): string {
+  if (!raw) return '';
+  let val = raw.trim();
+  if (val.startsWith('MONGODB_URI=')) {
+    val = val.slice('MONGODB_URI='.length).trim();
+  }
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
+
 export function isDatabaseConfigured(): boolean {
-  const uri = process.env.MONGODB_URI?.trim();
+  const uri = normalizeMongoUri(process.env.MONGODB_URI);
   return Boolean(uri && (uri.startsWith('mongodb://') || uri.startsWith('mongodb+srv://')));
 }
 
 export function getMongoUri(): string {
-  const uri = process.env.MONGODB_URI?.trim();
+  const uri = normalizeMongoUri(process.env.MONGODB_URI);
   if (!uri) {
     throw new Error('MONGODB_URI environment variable is not configured.');
   }

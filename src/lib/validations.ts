@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { INQUIRY_STATUSES } from '@/models/Inquiry';
-import { PORTFOLIO_CATEGORIES } from '@/models/PortfolioProject';
+import { INQUIRY_STATUSES, PORTFOLIO_CATEGORIES } from '@/lib/constants';
 
 export const BUDGET_RANGES = [
   'Under ₹5,000 / Under $60',

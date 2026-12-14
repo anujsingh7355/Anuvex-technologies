@@ -10,7 +10,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { PORTFOLIO_CATEGORIES, PortfolioCategory } from '@/models/PortfolioProject';
+import { PORTFOLIO_CATEGORIES, PortfolioCategory } from '@/lib/constants';
 import { slugify } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

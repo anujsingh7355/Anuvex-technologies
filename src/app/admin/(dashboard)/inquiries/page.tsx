@@ -10,7 +10,7 @@ import {
   Send,
   Trash2,
 } from 'lucide-react';
-import { INQUIRY_STATUSES, InquiryStatus } from '@/models/Inquiry';
+import { INQUIRY_STATUSES, InquiryStatus } from '@/lib/constants';
 import { buildWhatsAppUrl, formatDate } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

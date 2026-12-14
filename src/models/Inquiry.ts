@@ -1,15 +1,8 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
+import { INQUIRY_STATUSES, InquiryStatus } from '@/lib/constants';
 
-export const INQUIRY_STATUSES = [
-  'New',
-  'Contacted',
-  'In Discussion',
-  'Quoted',
-  'Converted',
-  'Closed',
-] as const;
-
-export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
+export { INQUIRY_STATUSES };
+export type { InquiryStatus };
 
 export interface IInternalNote {
   text: string;

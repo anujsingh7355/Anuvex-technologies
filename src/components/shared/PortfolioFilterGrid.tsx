@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { PortfolioItemDTO } from '@/lib/defaults';
-import { PORTFOLIO_CATEGORIES } from '@/models/PortfolioProject';
+import { PORTFOLIO_CATEGORIES } from '@/lib/constants';
 import { PortfolioCard } from '@/components/shared/PortfolioCard';
 
 export function PortfolioFilterGrid({ projects }: { projects: PortfolioItemDTO[] }) {

@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { DatabaseNotConfiguredError } from '@/lib/db';
 import { inquiryFormSchema } from '@/lib/validations';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
-import { createSubmissionFingerprint, generateInquiryId } from '@/lib/utils';
+import { createSubmissionFingerprint, generateInquiryId } from '@/lib/server-utils';
 import { createInquiryRepo, findRecentDuplicateInquiryRepo } from '@/lib/repo';
 
 export async function POST(request: NextRequest) {

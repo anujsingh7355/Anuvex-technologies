@@ -1,14 +1,8 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
+import { PORTFOLIO_CATEGORIES, PortfolioCategory } from '@/lib/constants';
 
-export const PORTFOLIO_CATEGORIES = [
-  'Business Website',
-  'E-Commerce',
-  'Web Application',
-  'Custom Design',
-  'Student Project',
-] as const;
-
-export type PortfolioCategory = (typeof PORTFOLIO_CATEGORIES)[number];
+export { PORTFOLIO_CATEGORIES };
+export type { PortfolioCategory };
 
 export interface IPortfolioProject extends Document {
   title: string;

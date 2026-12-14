@@ -20,8 +20,12 @@ export function isMongoConfigured(): boolean {
   const uri = normalizeMongoUri(process.env.MONGODB_URI);
   if (!uri) return false;
   if (!(uri.startsWith('mongodb://') || uri.startsWith('mongodb+srv://'))) return false;
-  // Reject obvious placeholder values like @... or <cluster> so fallback to Postgres works cleanly
-  if (uri.includes('@...') || uri.includes('<cluster>') || uri.includes('<username>')) {
+  // Reject placeholder values (e.g. ..., <cluster>, <username>) or malformed hosts without a domain
+  if (uri.includes('...') || uri.includes('<cluster>') || uri.includes('<username>')) {
+    return false;
+  }
+  const hostMatch = uri.match(/@([^/?\s]+)/);
+  if (!hostMatch || !hostMatch[1] || !hostMatch[1].includes('.')) {
     return false;
   }
   return true;

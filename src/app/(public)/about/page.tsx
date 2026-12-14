@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, Code2, Compass, Eye, ShieldCheck, Target, User } from 'lucide-react';
+import { ArrowRight, Code2, Compass, Eye, ShieldCheck, Target } from 'lucide-react';
 import { getPublicSettings } from '@/lib/data';
 import { getSiteUrl } from '@/lib/env';
 import { Badge } from '@/components/ui/badge';
@@ -60,21 +61,30 @@ export default async function AboutPage() {
         {/* Founder Section */}
         <section className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-blue-950/25 p-8 sm:p-12">
           <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
-            <div className="lg:col-span-4 flex justify-center">
-              <div className="relative flex h-56 w-56 flex-col items-center justify-center rounded-3xl border border-blue-500/30 bg-gradient-to-br from-blue-600/20 to-violet-600/20 p-6 text-center shadow-xl">
-                <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow-lg">
-                  <User className="h-10 w-10" aria-hidden="true" />
+            <div className="lg:col-span-5">
+              <div className="overflow-hidden rounded-2xl border border-blue-500/30 bg-card/90 shadow-2xl shadow-blue-950/30">
+                <div className="relative aspect-[3/2] w-full overflow-hidden bg-slate-950">
+                  <Image
+                    src="/images/founder-anuj-singh.jpg"
+                    alt={`${settings.founderName} — ${settings.about.founderTitle} at ${settings.companyName}`}
+                    fill
+                    sizes="(max-width: 1024px) 100vw, 420px"
+                    className="object-cover"
+                    priority
+                  />
                 </div>
-                <p className="mt-4 font-display text-xl font-bold text-foreground">
-                  {settings.founderName}
-                </p>
-                <p className="text-xs font-medium text-blue-400">
-                  {settings.about.founderTitle}
-                </p>
+                <div className="border-t border-border/70 px-5 py-3.5 text-center">
+                  <p className="font-display text-lg font-bold text-foreground">
+                    {settings.founderName}
+                  </p>
+                  <p className="text-xs font-medium text-blue-400">
+                    {settings.about.founderTitle}
+                  </p>
+                </div>
               </div>
             </div>
 
-            <div className="lg:col-span-8 space-y-4">
+            <div className="lg:col-span-7 space-y-4">
               <Badge variant="violet">Leadership &amp; Engineering</Badge>
               <h2 className="font-display text-3xl font-bold text-foreground">
                 Meet {settings.founderName}
